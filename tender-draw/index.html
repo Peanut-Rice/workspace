@@ -1666,12 +1666,12 @@
    * 正因如此，物理怎么跑都不影响公平性，两球可以直接在同一片钉阵里互相碰撞。
    * ---------------------------------------------------------------- */
 
-  var RACE_GRAV = 1150;      // 重力加速度，px/s²
+  var RACE_GRAV = 950;       // 重力加速度，px/s²
   var RACE_WALL_E = 0.5;     // 侧壁恢复系数
-  var RACE_BALL_E = 0.56;    // 球撞钉子
+  var RACE_BALL_E = 0.58;    // 球撞钉子
   var RACE_PAIR_E = 0.5;     // 两球互撞
   var RACE_DT = 1 / 240;     // 固定步长，保证高速下不穿过钉子
-  var RACE_LIMIT = 7.5;      // 秒；超过就强行收尾
+  var RACE_LIMIT = 10;       // 秒；超过就强行收尾
   var RACE_PAD = 12;         // 场地内壁与画布边缘的距离
   var LABEL_H = 22;
   var LABEL_FONT = '12px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
@@ -1721,28 +1721,33 @@
 
   function raceLayout(w, h) {
     var r = Math.max(11, Math.min(15, w * 0.028));
-    var pr = Math.max(3.4, Math.min(5.4, w * 0.0105));   // 钉子半径
+    var pr = Math.max(3.8, Math.min(5.2, w * 0.0135));   // 钉子半径
     var floorY = h - 34;
-    var cols = Math.max(5, Math.min(9, Math.round(w / 52)));
-    // 钉阵两侧各留一格：否则球会楔在侧壁和边钉之间出不来
-    var left = RACE_PAD + r + 14;
-    var right = w - RACE_PAD - r - 14;
+
+    // 钉阵与侧壁之间留一条正好一个球宽的窄道，靠侧壁上的弹射钉把球踢回中间；
+    // 边钉贴着墙的话，球会被夹在墙和钉之间反复磨
+    var left = RACE_PAD + r + 20;
+    var right = w - RACE_PAD - r - 20;
     var span = right - left;
 
-    // 层数按宽度定：窄屏四层、宽屏五层，层距都在 45px 以上，球才有地方弹
-    var rows = w >= 420 ? 5 : 4;
-    var firstY = 88;
-    var lastY = floorY - 96;
+    var cols = Math.max(6, Math.min(12, Math.round(span / 40)));
+
+    // 层数跟着可用高度走，层距保持在 54px 上下
+    var firstY = 92;
+    var lastY = floorY - 52;
+    var rows = Math.max(5, Math.min(7, Math.round((lastY - firstY) / 54) + 1));
     var gap = (lastY - firstY) / (rows - 1);
 
     var pegs = [];
 
     for (var i = 0; i < rows; i++) {
       var odd = i % 2 === 1;
-      var n = odd ? Math.max(2, cols - 1) : cols;
+      var n = odd ? cols - 1 : cols;
+      var step = span / (cols - 1);
+
       for (var j = 0; j < n; j++) {
         pegs.push({
-          x: left + span * (odd ? (j + 1) / (n + 1) : (j + 0.5) / n),
+          x: odd ? left + step * (j + 0.5) : left + step * j,
           y: firstY + i * gap,
           r: pr,
           hit: -1
@@ -1750,15 +1755,22 @@
       }
     }
 
-    // 挡板与侧壁之间留一条通道，否则球会卡死在墙壁和挡板夹出来的三角窝里
-    var by = floorY - 60;
-    var tip = RACE_PAD + 40;
-    var baffles = [
-      { x1: tip, y1: by - 32, x2: w * 0.42, y2: by + 12 },
-      { x1: w - tip, y1: by - 32, x2: w * 0.58, y2: by + 12 }
-    ];
+    // 投料口正下方各一颗分球钉：球一落下来必被拨向一侧，不会笔直落到最底
+    [0.32, 0.68].forEach(function (k) {
+      pegs.push({ x: w * k, y: firstY - 30, r: pr * 1.35, hit: -1 });
+    });
 
-    return { r: r, floorY: floorY, pegs: pegs, baffles: baffles };
+    // 侧壁弹射钉：球一旦蹭到边上，就被一股向内的力狠狠弹回钉阵中间，
+    // 不会再有「贴着墙一路掉到底」的路线
+    var bumpers = [];
+    var bx = RACE_PAD + 8;
+    [0.22, 0.5, 0.78].forEach(function (k) {
+      var y = 64 + (floorY - 64) * k;
+      bumpers.push({ x: bx, y: y, r: 7, dir: 1, hit: -1 });
+      bumpers.push({ x: w - bx, y: y, r: 7, dir: -1, hit: -1 });
+    });
+
+    return { r: r, floorY: floorY, pegs: pegs, bumpers: bumpers };
   }
 
   function raceMeasure() {
@@ -1768,7 +1780,9 @@
     if (!w) w = 320;
     w = Math.max(240, w);
 
-    var h = Math.round(Math.min(470, Math.max(360, w * 0.95)));
+    // 屏幕够高就多给场地一点高度，手机上也能有六七层
+    var minH = window.innerHeight >= 760 ? 400 : 360;
+    var h = Math.round(Math.min(470, Math.max(minH, w * 0.95)));
     var dpr = Math.min(2, window.devicePixelRatio || 1);
 
     race.w = w;
@@ -1816,7 +1830,7 @@
       return {
         x: w * k + (cryptoFloat() * 2 - 1) * 7,
         y: 18,
-        vx: (cryptoFloat() * 2 - 1) * 40,
+        vx: (cryptoFloat() * 2 - 1) * 80,
         vy: 0,
         r: r,
         tone: i === 0 ? 'gold' : 'cream',
@@ -1884,18 +1898,6 @@
     return true;
   }
 
-  function hitSegment(ball, seg) {
-    var ax = seg.x1;
-    var ay = seg.y1;
-    var abx = seg.x2 - ax;
-    var aby = seg.y2 - ay;
-    var len2 = abx * abx + aby * aby;
-    var t = len2 ? ((ball.x - ax) * abx + (ball.y - ay) * aby) / len2 : 0;
-
-    t = Math.max(0, Math.min(1, t));
-    return hitCircle(ball, ax + abx * t, ay + aby * t, 2, 0.42);
-  }
-
   function hitBalls(a, b) {
     var dx = b.x - a.x;
     var dy = b.y - a.y;
@@ -1934,12 +1936,17 @@
 
     race.t += dt;
 
+    // 拖得太久的场面会越落越急：三秒之后重力逐步加大，
+    // 免得一颗球在钉子上磨蹭半分钟（结果早就定了，不影响公平性）
+    var grav = RACE_GRAV;
+    if (race.t > 3.2) grav *= 1 + Math.min(1.4, (race.t - 3.2) * 0.5);
+
     for (i = 0; i < balls.length; i++) {
       b = balls[i];
       if (b.landed) continue;
 
-      b.vy += RACE_GRAV * dt;
-      b.vx *= 1 - 0.4 * dt;
+      b.vy += grav * dt;
+      b.vx *= 1 - 0.15 * dt;
 
       var speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
       if (speed > 1700) {
@@ -1969,12 +1976,22 @@
       for (var p = 0; p < L.pegs.length; p++) {
         if (hitCircle(b, L.pegs[p].x, L.pegs[p].y, L.pegs[p].r, RACE_BALL_E)) {
           L.pegs[p].hit = race.t;
+          // 每撞一次给一点随机切向扰动，球才会左右乱窜，而不是直上直下
+          var kick = (cryptoFloat() * 2 - 1) * 100;
+          b.vx += kick;
+          b.vy += Math.abs(kick) * 0.25;
           break;
         }
       }
 
-      for (var s = 0; s < L.baffles.length; s++) {
-        hitSegment(b, L.baffles[s]);
+      for (var bu = 0; bu < L.bumpers.length; bu++) {
+        var bump = L.bumpers[bu];
+        if (hitCircle(b, bump.x, bump.y, bump.r, 0.9)) {
+          bump.hit = race.t;
+          // 弹射钉不是普通钉子：直接把球甩回钉阵中间
+          b.vx = bump.dir * (150 + cryptoFloat() * 90);
+          b.vy = Math.min(b.vy, -30);
+        }
       }
 
       // 卡住不动时推一把：给速度，也挪一点位置，才出得来墙角
@@ -2068,7 +2085,21 @@
 
     var lw = race.labelW;
 
-    var ly = ball.landed ? ball.y - ball.r - 12 - LABEL_H : ball.y + ball.r + 10;
+    var other = race.balls.length > 1
+      ? (race.balls[0] === ball ? race.balls[1] : race.balls[0])
+      : null;
+
+    var ly;
+
+    if (ball.landed) {
+      ly = ball.y - ball.r - 12 - LABEL_H;
+    } else if (other && Math.abs(other.x - ball.x) < 96 && other.y > ball.y) {
+      // 另一颗球就在正下方，名牌改挂到上面，别把球挡了
+      ly = ball.y - ball.r - 10 - LABEL_H;
+    } else {
+      ly = ball.y + ball.r + 10;
+    }
+
     ly = Math.max(4, Math.min(L.floorY - LABEL_H - 6, ly));
 
     return {
@@ -2262,14 +2293,20 @@
       ctx.stroke();
     });
 
-    // 挡板
-    for (i = 0; i < L.baffles.length; i++) {
-      var seg = L.baffles[i];
+    // 侧壁弹射钉：比普通钉子大一圈，描金边
+    for (i = 0; i < L.bumpers.length; i++) {
+      var bump = L.bumpers[i];
+      var bAge = race.t - bump.hit;
+      var bR = bump.r + (bump.hit >= 0 && bAge < 0.45 ? (bAge / 0.45) * 8 : 0);
+
       ctx.beginPath();
-      ctx.moveTo(seg.x1, seg.y1);
-      ctx.lineTo(seg.x2, seg.y2);
-      ctx.strokeStyle = 'rgba(201, 164, 104, 0.3)';
-      ctx.lineWidth = 1.4;
+      ctx.arc(bump.x, bump.y, bR, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(201, 164, 104, 0.16)';
+      ctx.fill();
+      ctx.strokeStyle = bump.hit >= 0 && bAge < 0.45
+        ? 'rgba(226, 197, 143, ' + (0.85 * (1 - bAge / 0.45)).toFixed(3) + ')'
+        : 'rgba(201, 164, 104, 0.42)';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
 
