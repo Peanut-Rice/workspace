@@ -763,6 +763,70 @@
 
   .hint.is-error { color: var(--alert); }
 
+  /* ---------- 呈现方式 ---------- */
+
+  .modes {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background-color: rgba(7, 18, 30, 0.55);
+  }
+
+  .mode {
+    min-width: 44px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--cream-38);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    letter-spacing: 0.08em;
+    text-indent: 0.08em;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.3s var(--ease), background-color 0.3s var(--ease);
+  }
+
+  .mode:hover:not(:disabled) { color: var(--cream-72); }
+
+  .mode[aria-pressed="true"] {
+    background-color: var(--gold-veil);
+    color: var(--gold-bright);
+  }
+
+  .mode:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
+
+  .mode:disabled { opacity: 0.4; cursor: default; }
+
+  /* ---------- 落球场地 ---------- */
+
+  .field {
+    position: relative;
+    width: 100%;
+    max-width: 560px;
+    border-radius: var(--r-md);
+    transition: opacity 0.24s var(--ease), transform 0.24s var(--ease);
+  }
+
+  .field.is-out {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+
+  .field-canvas {
+    display: block;
+    width: 100%;
+    border-radius: var(--r-md);
+  }
+
   /* ---------- 自适应 ---------- */
 
   @media (max-width: 900px) {
@@ -864,6 +928,10 @@
     <section class="panel panel--stage" aria-labelledby="stage-title">
       <div class="panel-head">
         <h2 class="panel-title panel-title--quiet" id="stage-title">抽签结果</h2>
+        <div class="modes" role="group" aria-label="抽签呈现方式">
+          <button class="mode" type="button" data-mode="tape" aria-pressed="true">滚动</button>
+          <button class="mode" type="button" data-mode="race" aria-pressed="false">落球</button>
+        </div>
       </div>
 
       <div class="stage" id="stage"></div>
@@ -922,7 +990,10 @@
   };
 
   /* remote=true 表示有服务端接口，可以写回名单文件 */
-  var view = { companies: [], busy: false, revealed: false, loaded: false, remote: false };
+  var view = {
+    companies: [], busy: false, revealed: false, loaded: false, remote: false,
+    mode: 'tape'
+  };
 
   /* ---------------------------------------------------------------- *
    * 工具
@@ -1311,6 +1382,7 @@
 
   /** 名单变化后，已揭晓的结果不再成立，抽签台退回初始状态 */
   function resetStage() {
+    stopRace();
     view.revealed = false;
     clearWinnerMark();
     showIdle();
@@ -1393,6 +1465,11 @@
     el.draw.disabled = busy || !view.loaded || view.companies.length === 0;
     el.draw.setAttribute('aria-busy', busy ? 'true' : 'false');
     el.draw.textContent = busy ? '抽签中' : view.revealed ? '再次抽签' : '开始抽签';
+
+    // 动画进行中不允许切换呈现方式，否则画面会被抽掉
+    modeBtns.forEach(function (btn) {
+      btn.disabled = busy;
+    });
   }
 
   /**
@@ -1533,7 +1610,7 @@
     };
   }
 
-  function reveal(winner, drawnAt) {
+  function reveal(winner, drawnAt, hintText) {
     var card = document.createElement('article');
     card.className = 'result';
     card.setAttribute('aria-label', '抽签结果');
@@ -1564,7 +1641,7 @@
 
     markWinner(winner);
     view.revealed = true;
-    setHint('本轮抽签已完成。');
+    setHint(hintText || '本轮抽签已完成。');
     announce('抽签结果：' + winner);
   }
 
@@ -1580,6 +1657,857 @@
     });
   }
 
+  /* ---------------------------------------------------------------- *
+   * 落球模式
+   *
+   * 和滚动窗帘一样，中选机构在开跑之前就由 randomIndex 定下了，落球只负责呈现。
+   * 两颗球本身不带名字：名字是在球身名牌上快速翻动的，全员都会滚过一遍；
+   * 先触底的那颗在触底那一刻定格为中选机构，另一颗的名字随后散成「—」。
+   * 正因如此，物理怎么跑都不影响公平性，两球可以直接在同一片钉阵里互相碰撞。
+   * ---------------------------------------------------------------- */
+
+  var RACE_GRAV = 1150;      // 重力加速度，px/s²
+  var RACE_WALL_E = 0.5;     // 侧壁恢复系数
+  var RACE_BALL_E = 0.56;    // 球撞钉子
+  var RACE_PAIR_E = 0.5;     // 两球互撞
+  var RACE_DT = 1 / 240;     // 固定步长，保证高速下不穿过钉子
+  var RACE_LIMIT = 7.5;      // 秒；超过就强行收尾
+  var RACE_PAD = 12;         // 场地内壁与画布边缘的距离
+  var LABEL_H = 22;
+  var LABEL_FONT = '12px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
+
+  var race = null;
+  var modeBtns = Array.prototype.slice.call(document.querySelectorAll('.mode'));
+  var randBuf = new Uint32Array(1);
+
+  function cryptoFloat() {
+    window.crypto.getRandomValues(randBuf);
+    return randBuf[0] / 4294967296;
+  }
+
+  /* ---------- 呈现方式的记忆 ---------- */
+
+  var MODE_KEY = 'tender-draw-mode';
+
+  function readMode() {
+    try {
+      var saved = window.localStorage.getItem(MODE_KEY);
+      if (saved === 'race' || saved === 'tape') return saved;
+    } catch (err) {
+      /* 隐私模式下 localStorage 可能不可用，退回默认 */
+    }
+    return 'tape';
+  }
+
+  function applyMode(mode) {
+    view.mode = mode;
+    modeBtns.forEach(function (btn) {
+      btn.setAttribute('aria-pressed', btn.getAttribute('data-mode') === mode ? 'true' : 'false');
+    });
+  }
+
+  function setMode(mode) {
+    if (view.busy) return;
+    applyMode(mode);
+    try {
+      window.localStorage.setItem(MODE_KEY, mode);
+    } catch (err) {
+      /* 记不住就算了，不影响本次使用 */
+    }
+    if (!view.revealed) showIdle();
+  }
+
+  /* ---------- 场地几何 ---------- */
+
+  function raceLayout(w, h) {
+    var r = Math.max(11, Math.min(15, w * 0.028));
+    var pr = Math.max(3.4, Math.min(5.4, w * 0.0105));   // 钉子半径
+    var floorY = h - 34;
+    var cols = Math.max(5, Math.min(9, Math.round(w / 52)));
+    // 钉阵两侧各留一格：否则球会楔在侧壁和边钉之间出不来
+    var left = RACE_PAD + r + 14;
+    var right = w - RACE_PAD - r - 14;
+    var span = right - left;
+
+    // 层数按宽度定：窄屏四层、宽屏五层，层距都在 45px 以上，球才有地方弹
+    var rows = w >= 420 ? 5 : 4;
+    var firstY = 88;
+    var lastY = floorY - 96;
+    var gap = (lastY - firstY) / (rows - 1);
+
+    var pegs = [];
+
+    for (var i = 0; i < rows; i++) {
+      var odd = i % 2 === 1;
+      var n = odd ? Math.max(2, cols - 1) : cols;
+      for (var j = 0; j < n; j++) {
+        pegs.push({
+          x: left + span * (odd ? (j + 1) / (n + 1) : (j + 0.5) / n),
+          y: firstY + i * gap,
+          r: pr,
+          hit: -1
+        });
+      }
+    }
+
+    // 挡板与侧壁之间留一条通道，否则球会卡死在墙壁和挡板夹出来的三角窝里
+    var by = floorY - 60;
+    var tip = RACE_PAD + 40;
+    var baffles = [
+      { x1: tip, y1: by - 32, x2: w * 0.42, y2: by + 12 },
+      { x1: w - tip, y1: by - 32, x2: w * 0.58, y2: by + 12 }
+    ];
+
+    return { r: r, floorY: floorY, pegs: pegs, baffles: baffles };
+  }
+
+  function raceMeasure() {
+    if (!race) return;
+
+    var w = Math.round(race.field.clientWidth || 0);
+    if (!w) w = 320;
+    w = Math.max(240, w);
+
+    var h = Math.round(Math.min(470, Math.max(360, w * 0.95)));
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+
+    race.w = w;
+    race.h = h;
+    race.dpr = dpr;
+    race.labelW = Math.max(84, Math.min(112, Math.round(w * 0.34)));
+    race.canvas.width = Math.round(w * dpr);
+    race.canvas.height = Math.round(h * dpr);
+    race.canvas.style.height = h + 'px';
+    race.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    race.layout = raceLayout(w, h);
+
+    race.balls.forEach(function (b) {
+      b.r = race.layout.r;
+      b.x = Math.max(RACE_PAD + b.r, Math.min(w - RACE_PAD - b.r, b.x));
+      b.y = Math.min(race.layout.floorY - b.r, b.y);
+    });
+  }
+
+  function racePickLabel(ball) {
+    var list = view.companies;
+    var n = list.length;
+    if (!n) return '—';
+
+    // 尽量别和另一颗球此刻的名字撞上，否则两块牌子同时亮同一个名字会像卡住了
+    var other = race.balls.length > 1 ? (race.balls[0] === ball ? race.balls[1] : race.balls[0]) : null;
+    var blocked = other ? other.label : '';
+
+    var name = list[randomIndex(n)];
+    for (var i = 0; i < 3 && name === blocked && n > 1; i++) {
+      name = list[randomIndex(n)];
+    }
+    if (name === blocked && n > 1) {
+      name = list[(list.indexOf(blocked) + 1) % n];
+    }
+
+    return name;
+  }
+
+  function raceResetBalls() {
+    var w = race.w;
+    var r = race.layout.r;
+
+    race.balls = [0.32, 0.68].map(function (k, i) {
+      return {
+        x: w * k + (cryptoFloat() * 2 - 1) * 7,
+        y: 18,
+        vx: (cryptoFloat() * 2 - 1) * 40,
+        vy: 0,
+        r: r,
+        tone: i === 0 ? 'gold' : 'cream',
+        label: '',
+        spinEvery: 68 + cryptoFloat() * 30,
+        spinAt: 0,
+        locked: false,
+        landed: false,
+        landT: 0,
+        markY: 18,
+        markAt: 0,
+        trail: []
+      };
+    });
+
+    // 起手先给两颗球不同名字，第一帧就不会出现两块同样的牌子
+    var n = view.companies.length;
+    if (n) {
+      var first = randomIndex(n);
+      race.balls[0].label = view.companies[first];
+      race.balls[1].label = view.companies[n > 1 ? (first + 1 + randomIndex(n - 1)) % n : first];
+    }
+  }
+
+  /* ---------- 碰撞 ---------- */
+
+  function hitCircle(ball, cx, cy, cr, e) {
+    var dx = ball.x - cx;
+    var dy = ball.y - cy;
+    var rr = ball.r + cr;
+    var d2 = dx * dx + dy * dy;
+
+    if (d2 >= rr * rr) return false;
+
+    var d = Math.sqrt(d2);
+    var nx;
+    var ny;
+
+    if (d < 0.0001) {
+      // 圆心重合时随便挑一个法线，避免除零把球弹到画面外
+      nx = 0;
+      ny = -1;
+    } else {
+      nx = dx / d;
+      ny = dy / d;
+    }
+
+    var pen = rr - d;
+    ball.x += nx * pen;
+    ball.y += ny * pen;
+
+    var vn = ball.vx * nx + ball.vy * ny;
+    if (vn < 0) {
+      ball.vx -= (1 + e) * vn * nx;
+      ball.vy -= (1 + e) * vn * ny;
+
+      // 只在明显撞击时损耗一点切向速度。贴着挡板慢慢滑的时候不能刹：
+      // 静止贴面每步都会碰撞，按步衰减等于把球锁死在斜面上
+      if (-vn > 40) {
+        ball.vx *= 0.988;
+        ball.vy *= 0.988;
+      }
+    }
+
+    return true;
+  }
+
+  function hitSegment(ball, seg) {
+    var ax = seg.x1;
+    var ay = seg.y1;
+    var abx = seg.x2 - ax;
+    var aby = seg.y2 - ay;
+    var len2 = abx * abx + aby * aby;
+    var t = len2 ? ((ball.x - ax) * abx + (ball.y - ay) * aby) / len2 : 0;
+
+    t = Math.max(0, Math.min(1, t));
+    return hitCircle(ball, ax + abx * t, ay + aby * t, 2, 0.42);
+  }
+
+  function hitBalls(a, b) {
+    var dx = b.x - a.x;
+    var dy = b.y - a.y;
+    var rr = a.r + b.r;
+    var d2 = dx * dx + dy * dy;
+
+    if (d2 >= rr * rr || d2 === 0) return;
+
+    var d = Math.sqrt(d2);
+    var nx = dx / d;
+    var ny = dy / d;
+    var pen = (rr - d) / 2;
+
+    a.x -= nx * pen;
+    a.y -= ny * pen;
+    b.x += nx * pen;
+    b.y += ny * pen;
+
+    var vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (vn > 0) return;
+
+    var imp = -(1 + RACE_PAIR_E) * vn / 2;
+    a.vx -= imp * nx;
+    a.vy -= imp * ny;
+    b.vx += imp * nx;
+    b.vy += imp * ny;
+  }
+
+  /* ---------- 物理 ---------- */
+
+  function raceStep(dt) {
+    var L = race.layout;
+    var balls = race.balls;
+    var i;
+    var b;
+
+    race.t += dt;
+
+    for (i = 0; i < balls.length; i++) {
+      b = balls[i];
+      if (b.landed) continue;
+
+      b.vy += RACE_GRAV * dt;
+      b.vx *= 1 - 0.4 * dt;
+
+      var speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+      if (speed > 1700) {
+        b.vx *= 1700 / speed;
+        b.vy *= 1700 / speed;
+      }
+
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      var lo = RACE_PAD + b.r;
+      var hi = race.w - RACE_PAD - b.r;
+
+      if (b.x < lo) {
+        b.x = lo;
+        if (b.vx < 0) b.vx = -b.vx * RACE_WALL_E;
+      }
+      if (b.x > hi) {
+        b.x = hi;
+        if (b.vx > 0) b.vx = -b.vx * RACE_WALL_E;
+      }
+      if (b.y < b.r) {
+        b.y = b.r;
+        if (b.vy < 0) b.vy = -b.vy * RACE_WALL_E;
+      }
+
+      for (var p = 0; p < L.pegs.length; p++) {
+        if (hitCircle(b, L.pegs[p].x, L.pegs[p].y, L.pegs[p].r, RACE_BALL_E)) {
+          L.pegs[p].hit = race.t;
+          break;
+        }
+      }
+
+      for (var s = 0; s < L.baffles.length; s++) {
+        hitSegment(b, L.baffles[s]);
+      }
+
+      // 卡住不动时推一把：给速度，也挪一点位置，才出得来墙角
+      if (b.y > b.markY + 2) {
+        b.markY = b.y;
+        b.markAt = race.t;
+      } else if (race.t - b.markAt > 0.9) {
+        var dir = cryptoFloat() < 0.5 ? -1 : 1;
+        b.x += dir * 6;
+        b.y -= 4;
+        b.vx = dir * (300 + cryptoFloat() * 140);
+        b.vy = -50;
+        b.markAt = race.t;
+        b.markY = b.y;
+      }
+    }
+
+    if (balls.length === 2 && !balls[0].landed && !balls[1].landed) {
+      hitBalls(balls[0], balls[1]);
+    }
+
+    for (i = 0; i < balls.length; i++) {
+      b = balls[i];
+      if (b.landed) continue;
+      if (b.y + b.r >= L.floorY) {
+        b.y = L.floorY - b.r;
+        raceLand(b);
+      }
+    }
+
+    // 兜底：再卡下去也难看，直接收尾
+    if (!race.winner && race.t > RACE_LIMIT) {
+      var low = balls[0].y >= balls[1].y ? balls[0] : balls[1];
+      low.y = L.floorY - low.r;
+      raceLand(low);
+    }
+  }
+
+  function raceLand(ball) {
+    var now = performance.now();
+
+    ball.landed = true;
+    ball.landT = race.t;
+
+    if (race.winner) return;
+
+    race.winner = ball;
+    ball.locked = true;
+    ball.label = race.picked;
+    ball.src = '';
+    race.lockAt = now;
+    race.bursts.push({ x: ball.x, y: race.layout.floorY, t0: now });
+    race.phase = 'settle';
+  }
+
+  /* ---------- 绘制 ---------- */
+
+  function roundPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function fitLabel(ctx, text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+
+    var clipped = text;
+    while (clipped.length > 1 && ctx.measureText(clipped + '…').width > maxW) {
+      clipped = clipped.slice(0, -1);
+    }
+    return clipped + '…';
+  }
+
+  function labelBox(ball, now) {
+    var L = race.layout;
+    var alpha = 1;
+    var text = ball.label || '—';
+
+    // 落败那颗不公布名字：先散成「—」，再整块化掉
+    if (race.winner && ball !== race.winner) {
+      var age = now - race.lockAt;
+      if (age > 220) {
+        text = '—';
+        alpha = Math.max(0, 1 - (age - 220) / 380);
+      }
+    }
+
+    var lw = race.labelW;
+
+    var ly = ball.landed ? ball.y - ball.r - 12 - LABEL_H : ball.y + ball.r + 10;
+    ly = Math.max(4, Math.min(L.floorY - LABEL_H - 6, ly));
+
+    return {
+      ball: ball,
+      x: Math.max(4, Math.min(race.w - lw - 4, ball.x - lw / 2)),
+      y: ly,
+      w: lw,
+      h: LABEL_H,
+      text: text,
+      alpha: alpha
+    };
+  }
+
+  /** 两块名牌撞在一起时，让后落定的那颗往上让一让，避免字压字看不清 */
+  function settleLabels(boxes) {
+    if (boxes.length < 2) return;
+
+    var a = boxes[0];
+    var b = boxes[1];
+
+    if (a.alpha <= 0.02 || b.alpha <= 0.02) return;
+
+    var overlapX = a.x < b.x + b.w && b.x < a.x + a.w;
+    var overlapY = a.y < b.y + b.h && b.y < a.y + a.h;
+
+    if (!overlapX || !overlapY) return;
+
+    var mover = a.ball === race.winner ? b : a;
+    var other = mover === a ? b : a;
+    var top = mover.y - LABEL_H - 8;
+    var bottom = other.y + other.h + 8;
+
+    if (top >= 4) {
+      mover.y = top;
+    } else if (bottom + LABEL_H <= race.layout.floorY - 4) {
+      mover.y = bottom;
+    } else {
+      mover.y = Math.max(4, top);
+    }
+  }
+
+  function drawLabel(ctx, box, now) {
+    if (box.alpha <= 0.02) return;
+
+    var ball = box.ball;
+    var text = box.text;
+
+    // 量字宽之前必须先把字体设好，否则截断会按默认字体算
+    ctx.font = LABEL_FONT;
+
+    if (ball.src !== text) {
+      ball.src = text;
+      ball.fit = fitLabel(ctx, text, box.w - 20);
+    }
+
+    var lx = box.x;
+    var ly = box.y;
+    var lw = box.w;
+
+    ctx.save();
+    ctx.globalAlpha = box.alpha;
+
+    // 定格时轻轻放大一下，让「停下」这件事有分量
+    if (ball.locked) {
+      var k = Math.min(1, (now - race.lockAt) / 320);
+      var scale = 1 + 0.07 * (1 - (1 - k) * (1 - k));
+      ctx.translate(lx + lw / 2, ly + LABEL_H / 2);
+      ctx.scale(scale, scale);
+      ctx.translate(-(lx + lw / 2), -(ly + LABEL_H / 2));
+    }
+
+    roundPath(ctx, lx, ly, lw, LABEL_H, 7);
+
+    if (ball.locked) {
+      ctx.fillStyle = 'rgba(201, 164, 104, 0.16)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(226, 197, 143, 0.6)';
+    } else {
+      ctx.fillStyle = 'rgba(7, 18, 30, 0.82)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(214, 199, 172, 0.18)';
+    }
+
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    var tx = lx + lw / 2;
+    var ty = ly + LABEL_H / 2 + 0.5;
+
+    // 名字还在翻动时上下各虚画一层，做出轻微的拖影，读起来就是在滚
+    if (!ball.locked && !ball.landed) {
+      ctx.globalAlpha = box.alpha * 0.28;
+      ctx.fillStyle = 'rgba(244, 239, 229, 0.9)';
+      ctx.fillText(ball.fit, tx, ty - 1.6);
+      ctx.fillText(ball.fit, tx, ty + 1.6);
+      ctx.globalAlpha = box.alpha;
+    }
+
+    ctx.fillStyle = ball.locked ? '#E2C58F' : 'rgba(244, 239, 229, 0.72)';
+    ctx.fillText(ball.fit, tx, ty);
+
+    ctx.restore();
+  }
+
+  function drawBall(ctx, ball, now) {
+    var i;
+
+    // 拖影
+    for (i = 0; i < ball.trail.length; i++) {
+      var pt = ball.trail[i];
+      var k = (i + 1) / ball.trail.length;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, ball.r * (0.45 + 0.4 * k), 0, Math.PI * 2);
+      ctx.fillStyle = ball.tone === 'gold'
+        ? 'rgba(201, 164, 104, ' + (0.035 + 0.05 * k).toFixed(3) + ')'
+        : 'rgba(244, 239, 229, ' + (0.028 + 0.04 * k).toFixed(3) + ')';
+      ctx.fill();
+    }
+
+    var grad = ctx.createRadialGradient(
+      ball.x - ball.r * 0.34, ball.y - ball.r * 0.42, ball.r * 0.12,
+      ball.x, ball.y, ball.r * 1.18
+    );
+
+    if (ball.tone === 'gold') {
+      grad.addColorStop(0, '#F7E4BC');
+      grad.addColorStop(0.45, '#D9B67C');
+      grad.addColorStop(1, '#7A5A28');
+    } else {
+      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0.45, '#EAE3D5');
+      grad.addColorStop(1, '#9C9384');
+    }
+
+    ctx.save();
+    ctx.shadowColor = ball.locked ? 'rgba(226, 197, 143, 0.75)' : 'rgba(201, 164, 104, 0.4)';
+    ctx.shadowBlur = ball.locked ? 24 : 12;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.restore();
+
+    // 顶侧高光
+    ctx.beginPath();
+    ctx.arc(ball.x - ball.r * 0.3, ball.y - ball.r * 0.38, ball.r * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.fill();
+  }
+
+  function raceDraw(now) {
+    var ctx = race.ctx;
+    var w = race.w;
+    var h = race.h;
+    var L = race.layout;
+    var i;
+
+    ctx.setTransform(race.dpr, 0, 0, race.dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.save();
+    roundPath(ctx, 0.5, 0.5, w - 1, h - 1, 12);
+    ctx.clip();
+
+    var bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#0C1B2E');
+    bg.addColorStop(0.5, '#07121E');
+    bg.addColorStop(1, '#040C15');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    var vg = ctx.createRadialGradient(w / 2, h * 0.4, 0, w / 2, h * 0.4, Math.max(w, h) * 0.72);
+    vg.addColorStop(0, 'rgba(201, 164, 104, 0.05)');
+    vg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, w, h);
+
+    // 顶部两个投料口
+    [0.32, 0.68].forEach(function (k) {
+      var x0 = w * k;
+      ctx.beginPath();
+      ctx.moveTo(x0 - 22, 10);
+      ctx.lineTo(x0 - 9, 36);
+      ctx.moveTo(x0 + 22, 10);
+      ctx.lineTo(x0 + 9, 36);
+      ctx.strokeStyle = 'rgba(201, 164, 104, 0.24)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+
+    // 挡板
+    for (i = 0; i < L.baffles.length; i++) {
+      var seg = L.baffles[i];
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.strokeStyle = 'rgba(201, 164, 104, 0.3)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+
+    // 钉阵
+    for (i = 0; i < L.pegs.length; i++) {
+      var peg = L.pegs[i];
+
+      ctx.beginPath();
+      ctx.arc(peg.x, peg.y, peg.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(244, 239, 229, 0.2)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(201, 164, 104, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      if (peg.hit >= 0) {
+        var age = race.t - peg.hit;
+        if (age >= 0 && age < 0.5) {
+          var k = age / 0.5;
+          ctx.beginPath();
+          ctx.arc(peg.x, peg.y, peg.r + 2 + k * 13, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(226, 197, 143, ' + (0.4 * (1 - k)).toFixed(3) + ')';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 底部金线与晕染
+    var fy = L.floorY;
+    var fg = ctx.createLinearGradient(0, fy - 64, 0, fy);
+    fg.addColorStop(0, 'rgba(201, 164, 104, 0)');
+    fg.addColorStop(1, 'rgba(201, 164, 104, 0.16)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, fy - 64, w, 64);
+
+    ctx.fillStyle = 'rgba(201, 164, 104, 0.45)';
+    ctx.fillRect(0, fy - 0.5, w, 1);
+
+    // 落定金环
+    for (i = race.bursts.length - 1; i >= 0; i--) {
+      var burst = race.bursts[i];
+      var ba = (now - burst.t0) / 900;
+      if (ba < 0 || ba > 1) {
+        race.bursts.splice(i, 1);
+        continue;
+      }
+      ctx.beginPath();
+      ctx.arc(burst.x, fy, 6 + ba * 88, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(226, 197, 143, ' + (0.5 * (1 - ba)).toFixed(3) + ')';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+
+    for (i = 0; i < race.balls.length; i++) {
+      drawBall(ctx, race.balls[i], now);
+    }
+
+    var boxes = race.balls.map(function (ball) {
+      return labelBox(ball, now);
+    });
+    settleLabels(boxes);
+
+    for (i = 0; i < boxes.length; i++) {
+      drawLabel(ctx, boxes[i], now);
+    }
+
+    ctx.restore();
+
+    roundPath(ctx, 0.5, 0.5, w - 1, h - 1, 12);
+    ctx.strokeStyle = 'rgba(214, 199, 172, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  /* ---------- 循环 ---------- */
+
+  function raceSpin(now) {
+    var n = view.companies.length;
+
+    // 只有两家时，两颗球把两个名字来回对调，像在洗牌：
+    // 既看得出名字在动，又不会两块牌子同时亮同一个名字
+    if (n === 2) {
+      if (race.balls[0].locked || race.balls[1].locked) return;
+      if (now - race.pairAt < 96) return;
+
+      race.pairAt = now;
+      var swap = cryptoFloat() < 0.5;
+      race.balls[0].label = view.companies[swap ? 1 : 0];
+      race.balls[1].label = view.companies[swap ? 0 : 1];
+      return;
+    }
+
+    race.balls.forEach(function (ball) {
+      if (ball.locked || ball.landed) return;
+      if (now - ball.spinAt < ball.spinEvery) return;
+
+      ball.spinAt = now;
+      ball.spinEvery = 66 + cryptoFloat() * 32;
+      ball.label = racePickLabel(ball);
+    });
+  }
+
+  function raceLoop(now) {
+    if (!race) return;
+
+    var dt = Math.min(0.05, Math.max(0, (now - race.last) / 1000));
+    race.last = now;
+
+    if (race.phase === 'hold') {
+      if (now - race.holdAt >= 160) race.phase = 'fall';
+    } else if (race.phase === 'fall' || race.phase === 'settle') {
+      // 先落定之后，另一颗球进入慢动作，画面不会突然僵住
+      var scale = race.phase === 'settle' ? 0.3 : 1;
+      race.acc += dt * scale;
+
+      var guard = 0;
+      while (race.acc >= RACE_DT && guard < 12) {
+        raceStep(RACE_DT);
+        race.acc -= RACE_DT;
+        guard++;
+      }
+      if (guard >= 12) race.acc = 0;
+    }
+
+    race.balls.forEach(function (ball) {
+      if (ball.landed) return;
+      ball.trail.push({ x: ball.x, y: ball.y });
+      if (ball.trail.length > 5) ball.trail.shift();
+    });
+
+    raceSpin(now);
+    raceDraw(now);
+
+    if (race.phase === 'settle' && now - race.lockAt >= 760) {
+      raceFinish();
+      return;
+    }
+
+    race.raf = window.requestAnimationFrame(raceLoop);
+  }
+
+  function raceFinish() {
+    if (!race) return;
+
+    var picked = race.picked;
+    var drawnAt = race.drawnAt;
+    var seconds = race.winner ? race.winner.landT : 0;
+    var field = race.field;
+
+    window.cancelAnimationFrame(race.raf);
+    race.raf = 0;
+
+    field.classList.add('is-out');
+
+    var hint = '本轮抽签已完成';
+    if (seconds > 0.2) hint += '，落定用时 ' + seconds.toFixed(2) + ' 秒';
+    hint += '。';
+
+    window.setTimeout(function () {
+      stopRace();
+      reveal(picked, drawnAt, hint);
+      setBusy(false);
+    }, reduceMotion.matches ? 0 : 240);
+  }
+
+  function stopRace() {
+    if (!race) return;
+    if (race.raf) window.cancelAnimationFrame(race.raf);
+    race = null;
+  }
+
+  function startRace(picked, drawnAt) {
+    stopRace();
+
+    var field = document.createElement('div');
+    field.className = 'field';
+
+    var canvas = document.createElement('canvas');
+    canvas.className = 'field-canvas';
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', '两颗球从上方落下，穿过层层钉子，先触到底部金线的一颗定格中选机构');
+
+    field.appendChild(canvas);
+    el.stage.replaceChildren(field);
+
+    race = {
+      field: field,
+      canvas: canvas,
+      ctx: canvas.getContext('2d'),
+      picked: picked,
+      drawnAt: drawnAt,
+      phase: 'hold',
+      t0: performance.now(),
+      holdAt: performance.now(),
+      last: performance.now(),
+      t: 0,
+      acc: 0,
+      raf: 0,
+      winner: null,
+      lockAt: 0,
+      pairAt: 0,
+      bursts: [],
+      balls: []
+    };
+
+    raceMeasure();
+    raceResetBalls();
+    race.phase = 'hold';
+    race.holdAt = performance.now();
+    race.last = race.holdAt;
+    race.t0 = race.holdAt;
+    race.raf = window.requestAnimationFrame(raceLoop);
+
+    // 关闭动效时不开循环，先把整场跑完，只留一张落定后的定妆照
+    if (reduceMotion.matches) {
+      var guard = 0;
+      while (!race.winner && guard < 4000) {
+        raceStep(RACE_DT);
+        guard++;
+      }
+
+      // 两颗都摆到底部，免得画面上留一颗悬在半空的球
+      race.balls.forEach(function (ball) {
+        if (!ball.landed) {
+          ball.y = race.layout.floorY - ball.r;
+          ball.landed = true;
+          ball.landT = race.t;
+          ball.label = '';
+        }
+      });
+
+      race.lockAt = performance.now();
+      race.phase = 'settle';
+      raceDraw(performance.now());
+    }
+  }
+
   async function startDraw() {
     if (view.busy || !view.loaded || !view.companies.length) return;
 
@@ -1591,6 +2519,11 @@
 
     var picked = view.companies[randomIndex(view.companies.length)];
     var drawnAt = new Date();
+
+    if (view.mode === 'race') {
+      startRace(picked, drawnAt);
+      return;
+    }
 
     var tape = buildTape(view.companies, picked);
     el.stage.replaceChildren(tape.view);
@@ -1616,6 +2549,8 @@
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(function () {
       fitResultName(el.stage.querySelector('.result-name'));
+      // 落球进行中改窗口大小：重算场地，把球夹回边界内
+      if (race) raceMeasure();
     }, 160);
   });
 
@@ -1625,6 +2560,13 @@
   el.editCancel.addEventListener('click', closeEditor);
   el.editForm.addEventListener('submit', saveEditor);
 
+  modeBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      setMode(btn.getAttribute('data-mode'));
+    });
+  });
+
+  applyMode(readMode());
   showIdle();
   loadCompanies();
 })();
