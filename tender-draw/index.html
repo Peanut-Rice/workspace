@@ -1666,7 +1666,7 @@
    * 正因如此，物理怎么跑都不影响公平性，两球可以直接在同一片钉阵里互相碰撞。
    * ---------------------------------------------------------------- */
 
-  var RACE_GRAV = 950;       // 重力加速度，px/s²
+  var RACE_GRAV = 1000;      // 重力加速度，px/s²
   var RACE_WALL_E = 0.5;     // 侧壁恢复系数
   var RACE_BALL_E = 0.58;    // 球撞钉子
   var RACE_PAIR_E = 0.5;     // 两球互撞
@@ -1730,12 +1730,12 @@
     var right = w - RACE_PAD - r - 20;
     var span = right - left;
 
-    var cols = Math.max(6, Math.min(12, Math.round(span / 40)));
+    var cols = Math.max(7, Math.min(12, Math.round(span / 40)));
 
-    // 层数跟着可用高度走，层距保持在 54px 上下
+    // 层数跟着可用高度走，层距保持在 46px 上下
     var firstY = 92;
     var lastY = floorY - 52;
-    var rows = Math.max(5, Math.min(7, Math.round((lastY - firstY) / 54) + 1));
+    var rows = Math.max(5, Math.min(8, Math.round((lastY - firstY) / 46) + 1));
     var gap = (lastY - firstY) / (rows - 1);
 
     var pegs = [];
@@ -1936,16 +1936,30 @@
 
     race.t += dt;
 
-    // 拖得太久的场面会越落越急：三秒之后重力逐步加大，
-    // 免得一颗球在钉子上磨蹭半分钟（结果早就定了，不影响公平性）
+    // 拖太久的场面会越落越急：过了五秒半重力逐步加大，
+    // 免得一颗球在钉子上磨蹭半天（结果早就定了，不影响公平性）
     var grav = RACE_GRAV;
-    if (race.t > 3.2) grav *= 1 + Math.min(1.4, (race.t - 3.2) * 0.5);
+    if (race.t > 5.5) grav *= 1 + Math.min(1.4, (race.t - 5.5) * 0.5);
 
     for (i = 0; i < balls.length; i++) {
       b = balls[i];
       if (b.landed) continue;
 
-      b.vy += grav * dt;
+      // 追赶：落后的那颗略微加重，领先的略微变轻。
+      // 两颗球因此多半咬在一起，谁快谁慢要到最后才见分晓。
+      // 中选结果早已由 crypto 定死，这里只影响画面节奏。
+      var gap = b.y - balls[1 - i].y;          // 正数表示自己领先
+      var bias = Math.max(-0.28, Math.min(0.28, -gap / 150));
+
+      // 冲刺段：离金线不到 200px 时，落后的那颗明显加速，
+      // 经常出现并肩撞线的场面
+      var remaining = L.floorY - b.y;
+      if (remaining < 200) {
+        var dash = Math.max(-0.6, Math.min(0.85, -gap / 70));
+        bias += dash * (1 - remaining / 200);
+      }
+
+      b.vy += grav * (1 + bias) * dt;
       b.vx *= 1 - 0.15 * dt;
 
       var speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
@@ -2040,6 +2054,7 @@
 
     race.winner = ball;
     ball.locked = true;
+    ball.landedWall = now;
     ball.label = race.picked;
     ball.src = '';
     race.lockAt = now;
@@ -2410,6 +2425,21 @@
     });
   }
 
+  /** 进入最后一段时放慢：越贴近金线越慢，落定前有几帧屏息 */
+  function raceFinaleScale() {
+    var nearest = Infinity;
+
+    for (var i = 0; i < race.balls.length; i++) {
+      var b = race.balls[i];
+      if (!b.landed) nearest = Math.min(nearest, race.layout.floorY - b.y);
+    }
+
+    if (nearest > 170) return 1;
+
+    var k = Math.max(0, nearest) / 170;
+    return 0.42 + 0.58 * k;
+  }
+
   function raceLoop(now) {
     if (!race) return;
 
@@ -2419,8 +2449,9 @@
     if (race.phase === 'hold') {
       if (now - race.holdAt >= 160) race.phase = 'fall';
     } else if (race.phase === 'fall' || race.phase === 'settle') {
-      // 先落定之后，另一颗球进入慢动作，画面不会突然僵住
-      var scale = race.phase === 'settle' ? 0.3 : 1;
+      // 先落定之后，另一颗球进入慢动作，画面不会突然僵住；
+      // 两球逼近金线时也会自动放慢
+      var scale = race.phase === 'settle' ? 0.3 : raceFinaleScale();
       race.acc += dt * scale;
 
       var guard = 0;
@@ -2454,7 +2485,14 @@
 
     var picked = race.picked;
     var drawnAt = race.drawnAt;
-    var seconds = race.winner ? race.winner.landT : 0;
+    var winner = race.winner;
+    // 报的是观众真实等了多久：慢镜头会拉长这段墙钟时间
+    var seconds = 0;
+    if (winner) {
+      seconds = race.instant
+        ? winner.landT
+        : (winner.landedWall - race.t0) / 1000;
+    }
     var field = race.field;
 
     window.cancelAnimationFrame(race.raf);
@@ -2500,6 +2538,7 @@
       picked: picked,
       drawnAt: drawnAt,
       phase: 'hold',
+      instant: false,
       t0: performance.now(),
       holdAt: performance.now(),
       last: performance.now(),
@@ -2523,6 +2562,8 @@
 
     // 关闭动效时不开循环，先把整场跑完，只留一张落定后的定妆照
     if (reduceMotion.matches) {
+      race.instant = true;
+
       var guard = 0;
       while (!race.winner && guard < 4000) {
         raceStep(RACE_DT);
