@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0A1729">
+<meta name="theme-color" content="#050E18">
 <title>招标代理机构随机抽签 · 集中采购</title>
 <meta name="description" content="集中采购招标代理机构随机抽签。从候选机构中随机产生一家招标代理机构，结果当场公布。">
 <meta name="robots" content="noindex">
@@ -12,18 +12,24 @@
 <style>
   /* ======================================================================
      集中采购招标代理机构随机抽签
-     深海军蓝 / 暖白 / 香槟金
-     视觉系统参考 elayadesign/ai-design-skills：
-     字号对齐类型阶梯，间距取自间距表，圆角取自半径表，
-     动效统一 cubic-bezier(.22,1,.36,1)，仅动 transform 与 opacity。
+     墨金 —— 深海军蓝 / 暖白 / 香槟金
+
+     视觉约定：
+     · 光有方向：页面顶部偏右一束冷光，四角压暗，卡片是"被照亮的台面"而不是色块。
+     · 金只做线与点：实心金只留给主按钮、中选结果与发丝线，其余一律描边。
+     · 字号阶梯 11 / 12 / 13 / 14 / 16 / 20 / 24 / 32 / 46。
+     · 中文题名用宋体，靠字距与留白立气质；正文、数据用无衬线与等宽。
+     · 圆角只有三档，阴影固定三层（接触 / 中景 / 远景），动效只动 transform 与 opacity。
      ====================================================================== */
 
   :root {
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
+    /* 圆角：行 / 控件 / 面板 */
+    --r-xs: 6px;
     --r-sm: 8px;
     --r-md: 12px;
-    --r-lg: 16px;
+    --r-panel: 18px;
 
     --row: 72px;
 
@@ -32,17 +38,14 @@
 
     --font: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC",
       "Source Han Sans SC", "Hiragino Sans GB", system-ui, sans-serif;
+    --serif: "Songti SC", "STSong", "Source Han Serif SC", "Noto Serif SC", "SimSun", serif;
     --mono: ui-monospace, "JetBrains Mono", "SF Mono", Consolas, monospace;
 
     --alert: #DFA48C;
   }
 
-  /* ======================================================================
-     配色：墨金 —— 深海军蓝、暖白与香槟金。
-     只用一套，不提供切换。
-     ====================================================================== */
+  /* ---------- 配色：墨金，只用一套 ---------- */
 
-  /* 墨金 —— 深海军蓝 + 香槟金 */
   :root {
     --ink-950: #07121E;
     --ink-900: #0A1726;
@@ -53,29 +56,47 @@
     --cream: #F4EFE5;
     --cream-72: rgba(244, 239, 229, 0.72);
     --cream-56: rgba(244, 239, 229, 0.56);
+    --cream-44: rgba(244, 239, 229, 0.44);
     --cream-38: rgba(244, 239, 229, 0.38);
     --cream-24: rgba(244, 239, 229, 0.24);
 
-    --line: rgba(214, 199, 172, 0.11);
-    --line-strong: rgba(214, 199, 172, 0.18);
+    --line: rgba(214, 199, 172, 0.10);
+    --line-strong: rgba(214, 199, 172, 0.17);
 
     --gold: #C9A468;
     --gold-bright: #E2C58F;
     --gold-line: rgba(201, 164, 104, 0.34);
     --gold-veil: rgba(201, 164, 104, 0.13);
+
+    /* 阴影三层：接触、中景、远景 */
+    --shadow-panel:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 1px 2px rgba(0, 0, 0, 0.45),
+      0 24px 48px -34px rgba(0, 0, 0, 0.9),
+      0 64px 120px -70px rgba(0, 0, 0, 0.8);
+
+    --shadow-stage:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 1px 2px rgba(0, 0, 0, 0.45),
+      0 30px 60px -36px rgba(0, 0, 0, 0.95),
+      0 80px 140px -76px rgba(0, 0, 0, 0.9),
+      0 0 140px -50px rgba(201, 164, 104, 0.12);
   }
 
   *, *::before, *::after { box-sizing: border-box; }
 
   html { -webkit-text-size-adjust: 100%; }
 
+  /* ---------- 环境光：一束冷光从右上方照下来，四角随之沉下去 ---------- */
+
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: var(--ink-950);
-    background-image: var(--grain);
-    background-blend-mode: soft-light;
-    background-repeat: repeat;
+    background-color: #050E18;
+    background-image:
+      radial-gradient(900px 620px at 64% 52%, rgba(96, 142, 196, 0.12), transparent 62%),
+      radial-gradient(760px 520px at 8% 90%, rgba(201, 164, 104, 0.04), transparent 64%),
+      linear-gradient(180deg, #050E18 0%, #061120 52%, #030A12 100%);
     color: var(--cream);
     font-family: var(--font);
     font-size: 16px;
@@ -92,8 +113,20 @@
     inset: 0 0 auto 0;
     height: 1px;
     background-color: var(--gold);
-    opacity: 0.45;
+    opacity: 0.4;
     z-index: 10;
+  }
+
+  /* 颗粒盖在最上层，整页共享一层材质 */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    background-image: var(--grain);
+    opacity: 0.45;
+    mix-blend-mode: soft-light;
   }
 
   .sr-only {
@@ -138,9 +171,11 @@
   /* ---------- 布局 ---------- */
 
   .shell {
-    max-width: 1120px;
+    position: relative;
+    z-index: 1;
+    max-width: 1160px;
     margin: 0 auto;
-    padding: 64px 48px 48px;
+    padding: 68px 56px 56px;
     min-height: 100vh;
     min-height: 100dvh;
     display: flex;
@@ -152,49 +187,60 @@
   .grid {
     display: grid;
     grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
-    gap: 40px;
+    gap: 28px;
     align-items: stretch;
   }
 
   /* ---------- 页头 ---------- */
 
   .head {
-    margin-bottom: 40px;
+    margin-bottom: 32px;
+    padding-bottom: 26px;
+    border-bottom: 1px solid rgba(214, 199, 172, 0.09);
+  }
+
+  .eyebrow {
+    margin: 0 0 18px;
+    color: rgba(201, 164, 104, 0.78);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
+    letter-spacing: 0.4em;
+    text-indent: 0.4em;
   }
 
   .title {
-    max-width: 680px;
+    max-width: none;
     margin: 0;
-    font-size: clamp(32px, 2.4vw + 22px, 36px);
-    line-height: 1.15;
-    font-weight: 600;
-    letter-spacing: 0.012em;
+    color: #F6F1E6;
+    font-family: var(--serif);
+    font-size: clamp(32px, 1.8vw + 23px, 40px);
+    line-height: 1.28;
+    font-weight: 500;
+    letter-spacing: 0.075em;
     text-wrap: balance;
-    background-image: linear-gradient(96deg, #FFFFFF 12%, #C9C2B4 92%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
   }
 
-  /* ---------- 面板 ---------- */
+  /* ---------- 面板：被照亮的台面 ---------- */
 
   .panel {
+    position: relative;
     display: flex;
     flex-direction: column;
-    padding: 32px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
-    background-color: var(--ink-850);
-    /* 顶边内高光 + 大范围低阴影，做出轻微浮起的层次 */
-    box-shadow:
-      inset 0 1px 0 rgba(244, 239, 229, 0.045),
-      0 24px 48px -40px rgba(0, 0, 0, 0.7);
+    padding: 28px 28px 26px;
+    border: 1px solid rgba(214, 199, 172, 0.085);
+    border-radius: var(--r-panel);
+    background-color: #0B1A2B;
+    background-image: linear-gradient(180deg, #102137 0%, #0B1A2B 58%, #081522 100%);
+    box-shadow: var(--shadow-panel);
   }
 
   /* 抽签台比名单面板略提亮半档，视线自然落在要操作的地方 */
   .panel--stage {
-    background-color: var(--ink-800);
-    border-color: var(--line-strong);
+    background-color: #10233A;
+    background-image: linear-gradient(180deg, #17304C 0%, #112440 42%, #0A1728 100%);
+    border-color: rgba(214, 199, 172, 0.14);
+    box-shadow: var(--shadow-stage);
   }
 
   .panel-head {
@@ -202,49 +248,49 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    margin-bottom: 24px;
+    margin-bottom: 18px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(214, 199, 172, 0.075);
   }
 
   .panel-title {
     margin: 0;
-    color: var(--cream-56);
-    font-size: 14px;
-    line-height: 20px;
+    color: rgba(244, 239, 229, 0.55);
+    font-size: 11px;
+    line-height: 16px;
     font-weight: 600;
-    letter-spacing: 0.16em;
+    letter-spacing: 0.26em;
   }
-
-  .panel-title--quiet { color: var(--cream-56); }
 
   .count {
     display: inline-flex;
     align-items: baseline;
     gap: 4px;
-    color: var(--cream-38);
-    font-size: 12px;
+    color: rgba(244, 239, 229, 0.5);
+    font-size: 11px;
     line-height: 16px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.12em;
   }
 
   .count b {
     color: var(--gold);
     font-family: var(--mono);
-    font-size: 16px;
+    font-size: 15px;
     line-height: 20px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
   }
 
-  /* ---------- 名单 ---------- */
+  /* ---------- 名单：当表格排，不当卡片堆 ---------- */
 
   .roster {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 0;
     max-height: 690px;
     margin: 0;
-    padding: 0 4px 0 0;
+    padding: 0;
     list-style: none;
     overflow-y: auto;
     scrollbar-width: thin;
@@ -254,8 +300,8 @@
   .roster::-webkit-scrollbar { width: 8px; }
 
   .roster::-webkit-scrollbar-thumb {
-    border-radius: var(--r-sm);
-    background-color: rgba(214, 199, 172, 0.14);
+    border-radius: var(--r-xs);
+    background-color: rgba(214, 199, 172, 0.16);
   }
 
   .roster::-webkit-scrollbar-track { background-color: transparent; }
@@ -263,41 +309,42 @@
   .chip {
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding: 12px 16px;
-    border: 1px solid transparent;
+    gap: 14px;
+    padding: 13px 12px;
+    border: 0;
     border-radius: var(--r-sm);
-    background-color: rgba(244, 239, 229, 0.032);
-    transition: background-color 0.3s var(--ease), border-color 0.3s var(--ease),
-      transform 0.5s var(--ease), box-shadow 0.5s var(--ease);
+    background-color: transparent;
+    box-shadow: inset 0 -1px 0 rgba(214, 199, 172, 0.055);
+    transition: background-color 0.3s var(--ease), box-shadow 0.3s var(--ease);
   }
+
+  .chip:hover { background-color: rgba(255, 255, 255, 0.028); }
 
   .chip .ord {
     min-width: 24px;
-    color: var(--cream-38);
+    color: rgba(201, 164, 104, 0.5);
     font-family: var(--mono);
-    font-size: 14px;
+    font-size: 12px;
     line-height: 20px;
     font-variant-numeric: tabular-nums;
   }
 
   .chip .name {
-    color: var(--cream-72);
+    color: rgba(244, 239, 229, 0.78);
     font-size: 16px;
     line-height: 24px;
-    letter-spacing: 0.012em;
+    letter-spacing: 0.02em;
   }
 
   .chip.is-winner {
-    border-color: var(--gold-line);
-    background-color: var(--gold-veil);
-    box-shadow: inset 0 1px 0 rgba(226, 197, 143, 0.16);
+    background-color: rgba(201, 164, 104, 0.09);
+    box-shadow: inset 0 -1px 0 rgba(201, 164, 104, 0.25);
   }
 
   .chip.is-winner .ord { color: var(--gold); }
 
   .chip.is-winner .name {
-    color: var(--cream);
+    color: #F7F2E8;
     font-weight: 600;
   }
 
@@ -321,11 +368,11 @@
     padding: 4px 8px;
     margin-right: -8px;
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-xs);
     background: none;
     color: var(--cream-56);
     font-family: inherit;
-    font-size: 14px;
+    font-size: 13px;
     line-height: 20px;
     cursor: pointer;
     touch-action: manipulation;
@@ -334,7 +381,7 @@
   }
 
   .linkbtn:hover:not(:disabled) {
-    background-color: var(--ink-750);
+    background-color: rgba(244, 239, 229, 0.06);
     color: var(--cream);
   }
 
@@ -342,7 +389,7 @@
 
   .linkbtn:focus-visible {
     outline: 2px solid var(--gold);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
 
   .linkbtn:disabled { opacity: 0.4; cursor: default; }
@@ -353,20 +400,22 @@
     width: min(560px, calc(100vw - 32px));
     max-height: min(84vh, 680px);
     padding: 0;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-lg);
-    background-color: var(--ink-850);
+    border: 1px solid rgba(214, 199, 172, 0.14);
+    border-radius: var(--r-panel);
+    background-color: #0C1B2D;
+    background-image: linear-gradient(180deg, #12253C 0%, #0C1B2D 100%);
     color: var(--cream);
     overflow: auto;
     box-shadow:
-      inset 0 1px 0 rgba(244, 239, 229, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      0 24px 48px -24px rgba(0, 0, 0, 0.7),
       0 48px 96px -48px rgba(0, 0, 0, 0.95);
   }
 
   .sheet::backdrop {
-    background-color: rgba(4, 10, 18, 0.74);
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+    background-color: rgba(4, 10, 18, 0.76);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
   }
 
   @keyframes sheet-in {
@@ -376,13 +425,14 @@
 
   .sheet[open] { animation: sheet-in 0.32s var(--ease); }
 
-  .sheet-inner { padding: 24px; }
+  .sheet-inner { padding: 26px; }
 
   .sheet-title {
-    margin: 0 0 4px;
+    margin: 0 0 6px;
     font-size: 18px;
     line-height: 28px;
     font-weight: 600;
+    letter-spacing: 0.02em;
   }
 
   .sheet-note {
@@ -409,9 +459,9 @@
 
   .edit-row .ord {
     min-width: 24px;
-    color: var(--cream-38);
+    color: rgba(201, 164, 104, 0.5);
     font-family: var(--mono);
-    font-size: 14px;
+    font-size: 12px;
     line-height: 20px;
     font-variant-numeric: tabular-nums;
   }
@@ -419,10 +469,10 @@
   .input {
     flex: 1;
     min-width: 0;
-    padding: 8px 12px;
-    border: 1px solid var(--line);
+    padding: 10px 12px;
+    border: 1px solid rgba(214, 199, 172, 0.14);
     border-radius: var(--r-sm);
-    background-color: rgba(244, 239, 229, 0.04);
+    background-color: rgba(5, 14, 24, 0.45);
     color: var(--cream);
     font-family: inherit;
     font-size: 16px;
@@ -433,11 +483,12 @@
 
   .input::placeholder { color: var(--cream-24); }
 
-  .input:hover { border-color: var(--line-strong); }
+  .input:hover { border-color: rgba(214, 199, 172, 0.24); }
 
   .input:focus-visible {
     outline: 2px solid var(--gold);
     outline-offset: 1px;
+    border-color: transparent;
   }
 
   .edit-error {
@@ -455,8 +506,9 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 12px;
-    padding-top: 16px;
-    border-top: 1px solid var(--line);
+    margin-top: 4px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(214, 199, 172, 0.09);
   }
 
   .sheet-actions-right {
@@ -467,6 +519,8 @@
   /* ---------- 抽签台 ---------- */
 
   .stage {
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -475,7 +529,29 @@
     margin-bottom: 32px;
   }
 
+  /* 一束顶光，把"空"变成"景"；不再画第二个圆，免得像靶心 */
+  .stage::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 48%;
+    width: min(460px, 92%);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background-image: radial-gradient(
+      closest-side,
+      rgba(201, 164, 104, 0.09),
+      rgba(201, 164, 104, 0.015) 60%,
+      transparent 76%
+    );
+    pointer-events: none;
+    z-index: -1;
+  }
+
   .stage-idle {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -483,43 +559,55 @@
     text-align: center;
   }
 
-  /* 一枚细金环 + 环心金点，作为静候状态的小印记 */
+  /* 一枚双金环 + 环心金点，作为静候状态的小印记 */
   .stage-mark {
+    position: relative;
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
-    margin-bottom: 16px;
-    border: 1px solid var(--gold-line);
+    width: 58px;
+    height: 58px;
+    margin-bottom: 22px;
+    border: 1px solid rgba(201, 164, 104, 0.26);
+    border-radius: 50%;
+  }
+
+  .stage-mark::before {
+    content: "";
+    position: absolute;
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(201, 164, 104, 0.11);
     border-radius: 50%;
   }
 
   .stage-mark::after {
     content: "";
-    width: 4px;
-    height: 4px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background-color: var(--gold);
-    opacity: 0.85;
+    box-shadow: 0 0 16px rgba(201, 164, 104, 0.9);
   }
 
   .stage-ph {
     margin: 0;
-    color: var(--cream-38);
-    font-size: 30px;
-    line-height: 36px;
+    color: rgba(244, 239, 229, 0.60);
+    font-family: var(--serif);
+    font-size: 32px;
+    line-height: 42px;
     font-weight: 500;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.28em;
+    text-indent: 0.28em;
     text-wrap: balance;
   }
 
   .stage-note {
     max-width: 320px;
     margin: 0;
-    color: var(--cream-56);
+    color: rgba(244, 239, 229, 0.58);
     font-size: 14px;
     line-height: 20px;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.06em;
     text-wrap: pretty;
   }
 
@@ -545,7 +633,7 @@
   .tape-row {
     height: var(--row);
     padding: 0 16px;
-    color: var(--cream-56);
+    color: rgba(244, 239, 229, 0.62);
     font-size: 24px;
     line-height: var(--row);
     letter-spacing: 0.03em;
@@ -613,10 +701,10 @@
 
   /* 揭晓时从左向右抽出的一小段金线 */
   .result-rule {
-    width: 48px;
+    width: 56px;
     height: 1px;
     background-color: var(--gold);
-    opacity: 0.75;
+    opacity: 0.6;
     transform: scaleX(0);
     transform-origin: center;
     transition: transform 0.9s var(--ease) 0.1s;
@@ -627,77 +715,83 @@
   .result-label {
     margin: 0;
     color: var(--gold);
-    font-size: 14px;
+    font-size: 12px;
     line-height: 20px;
-    font-weight: 500;
-    letter-spacing: 0.3em;
-    text-indent: 0.3em;
+    font-weight: 600;
+    letter-spacing: 0.34em;
+    text-indent: 0.34em;
   }
 
   .result-name {
     max-width: 560px;
     margin: 0;
     color: var(--cream);
-    font-size: clamp(30px, 3.2vw + 16px, 48px);
-    line-height: 1.16;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    font-family: var(--serif);
+    /* 字号由样式表定，避免长短不一的机构名在两次抽签之间忽大忽小 */
+    font-size: clamp(30px, 2.6vw + 18px, 44px) !important;
+    line-height: 1.3;
+    font-weight: 500;
+    letter-spacing: 0.07em;
     text-wrap: balance;
-    text-shadow: 0 32px 80px rgba(201, 164, 104, 0.24);
+    text-shadow: 0 28px 70px rgba(201, 164, 104, 0.28);
   }
 
   .result-meta {
     margin: 0;
     color: var(--cream-56);
     font-family: var(--mono);
-    font-size: 14px;
+    font-size: 13px;
     line-height: 20px;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
   }
 
-  /* ---------- 主按钮 ---------- */
+  /* ---------- 主按钮：一块被打磨过的金 ---------- */
 
   .btn {
     align-self: center;
-    min-width: 240px;
-    padding: 16px 32px;
+    min-width: 264px;
+    padding: 17px 34px;
     border: 0;
     border-radius: var(--r-md);
     background-color: var(--gold);
-    color: var(--ink-950);
+    background-image: linear-gradient(180deg, #E7CD97 0%, #C8A466 46%, #A88243 100%);
+    color: #0A1420;
     font-family: inherit;
     font-size: 16px;
     line-height: 24px;
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-indent: 0.1em;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-indent: 0.2em;
     cursor: pointer;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    /* 顶边内高光 + 底部金色辉光，做出金属质感而不依赖渐变 */
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.34),
-      inset 0 -1px 0 rgba(28, 18, 4, 0.14),
-      0 20px 44px -22px rgba(201, 164, 104, 0.6);
-    transition: background-color 0.3s var(--ease), transform 0.3s var(--ease),
+      inset 0 1px 0 rgba(255, 255, 255, 0.58),
+      inset 0 -1px 0 rgba(58, 38, 8, 0.32),
+      0 1px 2px rgba(0, 0, 0, 0.35),
+      0 16px 34px -14px rgba(201, 164, 104, 0.5),
+      0 34px 60px -34px rgba(0, 0, 0, 0.75);
+    transition: background-image 0.3s var(--ease), transform 0.3s var(--ease),
       box-shadow 0.3s var(--ease), opacity 0.3s var(--ease);
   }
 
   .btn:hover:not(:disabled) {
-    background-color: var(--gold-bright);
+    background-image: linear-gradient(180deg, #F0DAA6 0%, #D3B074 46%, #B28C4A 100%);
     transform: translateY(-1px);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.4),
-      inset 0 -1px 0 rgba(28, 18, 4, 0.12),
-      0 26px 52px -22px rgba(201, 164, 104, 0.68);
+      inset 0 1px 0 rgba(255, 255, 255, 0.62),
+      inset 0 -1px 0 rgba(58, 38, 8, 0.3),
+      0 1px 2px rgba(0, 0, 0, 0.35),
+      0 20px 40px -14px rgba(201, 164, 104, 0.58),
+      0 40px 70px -36px rgba(0, 0, 0, 0.8);
   }
 
   .btn:active:not(:disabled) {
     transform: translateY(0) scale(0.99);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.24),
-      0 12px 24px -18px rgba(201, 164, 104, 0.5);
+      inset 0 1px 0 rgba(255, 255, 255, 0.4),
+      0 10px 22px -16px rgba(201, 164, 104, 0.55);
   }
 
   .btn:focus-visible {
@@ -706,7 +800,7 @@
   }
 
   .btn:disabled {
-    opacity: 0.45;
+    opacity: 0.4;
     cursor: default;
     box-shadow: none;
   }
@@ -714,12 +808,12 @@
   /* 抽签进行中：按钮保持金色，用极缓的呼吸代替灰色禁用态 */
   #draw[aria-busy="true"] {
     opacity: 0.85;
-    background-color: var(--gold);
+    background-image: linear-gradient(180deg, #E7CD97 0%, #C8A466 46%, #A88243 100%);
     cursor: progress;
     animation: btn-breathe 1.8s var(--ease) infinite;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.2),
-      0 14px 28px -22px rgba(201, 164, 104, 0.55);
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      0 14px 28px -24px rgba(201, 164, 104, 0.55);
   }
 
   @keyframes btn-breathe {
@@ -730,12 +824,16 @@
   /* 次要按钮与紧凑尺寸，需放在 .btn 之后才能覆盖基层样式 */
   .btn--ghost {
     background-color: transparent;
-    border: 1px solid var(--line-strong);
-    color: var(--cream-72);
+    background-image: none;
+    border: 1px solid rgba(214, 199, 172, 0.16);
+    color: rgba(244, 239, 229, 0.72);
+    box-shadow: none;
   }
 
   .btn--ghost:hover:not(:disabled) {
-    background-color: var(--ink-750);
+    background-color: rgba(244, 239, 229, 0.05);
+    background-image: none;
+    border-color: rgba(214, 199, 172, 0.26);
     color: var(--cream);
     box-shadow: none;
   }
@@ -746,18 +844,21 @@
 
   .btn--sm {
     min-width: 0;
-    padding: 8px 16px;
-    font-size: 14px;
+    padding: 8px 14px;
+    border-radius: var(--r-sm);
+    font-size: 13px;
     line-height: 20px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
+    text-indent: 0.06em;
   }
 
   .hint {
     min-height: 20px;
     margin: 16px 0 0;
-    color: var(--cream-56);
-    font-size: 14px;
+    color: rgba(244, 239, 229, 0.58);
+    font-size: 13px;
     line-height: 20px;
+    letter-spacing: 0.06em;
     text-align: center;
   }
 
@@ -769,23 +870,23 @@
     display: inline-flex;
     gap: 2px;
     padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-sm);
-    background-color: rgba(7, 18, 30, 0.55);
+    border: 1px solid rgba(214, 199, 172, 0.13);
+    border-radius: 9px;
+    background-color: rgba(4, 10, 18, 0.55);
   }
 
   .mode {
     min-width: 44px;
     padding: 4px 10px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 7px;
     background: none;
-    color: var(--cream-38);
+    color: rgba(244, 239, 229, 0.5);
     font-family: inherit;
-    font-size: 12px;
-    line-height: 18px;
-    letter-spacing: 0.08em;
-    text-indent: 0.08em;
+    font-size: 11px;
+    line-height: 17px;
+    letter-spacing: 0.14em;
+    text-indent: 0.14em;
     cursor: pointer;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
@@ -795,7 +896,7 @@
   .mode:hover:not(:disabled) { color: var(--cream-72); }
 
   .mode[aria-pressed="true"] {
-    background-color: var(--gold-veil);
+    background-color: rgba(201, 164, 104, 0.14);
     color: var(--gold-bright);
   }
 
@@ -833,22 +934,30 @@
     :root { --row: 64px; }
 
     .shell {
-      padding: 32px max(24px, env(safe-area-inset-right))
-        calc(24px + env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+      padding: 40px max(20px, env(safe-area-inset-right))
+        calc(28px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
     }
 
     /* 手机上先给抽签台和按钮，候选名单放在其后，避免按钮落在首屏之外 */
     .panel--stage { order: -1; }
 
-    .grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 
-    .panel { padding: 24px; }
+    .panel { padding: 22px; border-radius: 16px; }
 
     .head {
       margin-bottom: 24px;
+      padding-bottom: 18px;
     }
 
-    .title { font-size: 24px; letter-spacing: 0.01em; }
+    .eyebrow {
+      margin-bottom: 12px;
+      font-size: 10px;
+      letter-spacing: 0.3em;
+      text-indent: 0.3em;
+    }
+
+    .title { font-size: 26px; letter-spacing: 0.06em; }
 
     /* 手机上不做内层滚动，名单随页面一起滚动 */
     .roster {
@@ -859,7 +968,12 @@
 
     .stage { min-height: calc(var(--row) * 3 + 32px); margin-bottom: 24px; }
 
-    .stage-ph { font-size: 24px; line-height: 32px; }
+    .stage::before { display: none; }
+
+    .stage-mark { width: 48px; height: 48px; margin-bottom: 18px; }
+    .stage-mark::before { width: 30px; height: 30px; }
+
+    .stage-ph { font-size: 26px; line-height: 36px; letter-spacing: 0.24em; text-indent: 0.24em; }
 
     .tape-row { font-size: 20px; }
 
@@ -867,13 +981,13 @@
 
     .tape-view.is-solo .tape-row { font-size: 28px; }
 
-    #draw { width: 100%; align-self: stretch; }
+    #draw { width: 100%; align-self: stretch; min-width: 0; }
 
     .result { padding: 0; }
 
-    .result-name { letter-spacing: 0.02em; }
+    .result-name { letter-spacing: 0.05em; }
 
-    .result-meta { font-size: 12px; }
+    .result-meta { font-size: 12px; letter-spacing: 0.04em; }
 
     /* 手机上机构名降到 14px，让常见全称仍能排在一行内 */
     .chip .name { font-size: 14px; line-height: 20px; }
@@ -909,6 +1023,7 @@
 
 <main class="shell" id="main">
   <header class="head">
+    <p class="eyebrow">集中采购 · 随机抽取</p>
     <h1 class="title">招标代理机构随机抽签</h1>
   </header>
 
@@ -2301,9 +2416,9 @@
     ctx.clip();
 
     var bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0C1B2E');
-    bg.addColorStop(0.5, '#07121E');
-    bg.addColorStop(1, '#040C15');
+    bg.addColorStop(0, '#16283D');
+    bg.addColorStop(0.5, '#0B1A2B');
+    bg.addColorStop(1, '#071220');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
